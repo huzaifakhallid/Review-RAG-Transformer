@@ -1,0 +1,23 @@
+{
+  "sentiment": {
+    "accuracy": 0.720925925925926,
+    "precision_macro": 0.4752672566206513,
+    "recall_macro": 0.550955916967403,
+    "f1_macro": 0.4943957900167608
+  },
+  "length_class": {
+    "accuracy": 0.7887037037037037,
+    "f1_macro": 0.7416171954418372
+  },
+  "hyperparameters": {
+    "d_model": 128,
+    "n_heads": 4,
+    "d_ff": 256,
+    "n_layers": 3,
+    "dropout": 0.2,
+    "lr": 0.0003,
+    "batch_size": 64,
+    "epochs": 8,
+    "alpha": 0.5
+  }
+}
