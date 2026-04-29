@@ -1,0 +1,4 @@
+name,lr,n_layers,n_heads,d_ff,val_f1,time_s,params
+small_baseline,0.0003,2,2,128,0.389,9.8,2696582
+higher_lr,0.001,3,4,256,0.4982,14.0,2894854
+deep_model,0.0003,4,4,512,0.4128,18.0,3290502
