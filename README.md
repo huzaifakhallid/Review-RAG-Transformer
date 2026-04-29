@@ -1,6 +1,6 @@
-# NLP Assignment 3 — Transformer-Based Review Classification with RAG
+# NLP Assignment 3: Transformer-Based Review Classification with RAG
 
-**Muhammad Huzaifa Khalid — 23i-2508 — DS-6B**
+**Muhammad Huzaifa Khalid**
 
 ## Overview
 
