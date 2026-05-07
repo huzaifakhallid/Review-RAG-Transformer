@@ -1,6 +1,6 @@
-# NLP Assignment 3 — Transformer-Based Review Classification with RAG
+# ***Review-RAG-Transformer***
 
-**Muhammad Huzaifa Khalid — 23i-2508 — DS-6B**
+**A Custom Transformer Pipeline for Amazon Review Classification and Explanation with RAG**
 
 ## Overview
 
