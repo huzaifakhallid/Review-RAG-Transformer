@@ -1,78 +1,117 @@
-# ***Review-RAG-Transformer***
+# Review RAG Transformer
 
-**A Custom Transformer Pipeline for Amazon Review Classification and Explanation with RAG**
+A retrieval-augmented generation (RAG) service for product reviews. It classifies a review, finds similar
+ones, and generates a short explanation. The API returns the retrieved reviews as sources, so the search
+can be checked.
 
-## Overview
+The transformer encoder and decoder are written from scratch in PyTorch, with no pretrained models and no
+`nn.Transformer`. The service runs on a CPU, on your own machine, with no external API calls.
 
-This project implements a complete NLP pipeline for Amazon product review analysis, built entirely from scratch using PyTorch (no pre-trained models or `nn.TransformerEncoder`).
+**Built with** Python, PyTorch, scikit-learn, FastAPI, pytest, Docker and GitHub Actions.
 
-### Part A: Transformer Encoder for Multi-Task Classification
-- **Custom Transformer Encoder** with manual multi-head self-attention, sinusoidal positional encoding, and pre-norm residual blocks
-- **Multi-task learning**: Sentiment classification (Negative/Neutral/Positive) + Review length classification (Short/Medium/Long)
-- **Weighted cross-entropy** to handle class imbalance
-- Mixed-precision training (AMP) with DataParallel across 2× T4 GPUs
+## How it works
 
-### Part B: Retrieval-Augmented Generation (RAG)
-- **Cosine similarity retrieval** using encoder `<CLS>` embeddings
-- **Transformer Decoder** with causal masking for autoregressive explanation generation
-- **RAG vs No-RAG ablation**: Compares decoder performance with and without retrieved context
-- Template-based weak supervision for explanation targets
-
-### Bonus Features
-- Attention weight visualization (correct vs incorrect predictions)
-- Interactive `run_rag_pipeline()` function for end-to-end inference
-- Hyperparameter tuning experiments with real runs
-
-## Dataset
-
-Amazon product reviews (36,000 samples) across 3 categories:
-- Sports and Outdoors
-- Cell Phones and Accessories  
-- Home and Kitchen
-
-Prepared using `make.py` from the raw Amazon 5-core JSON files.
-
-## Project Structure
-
-```
-├── 23i-2508_NLP_Assignment2.ipynb    # Main notebook (all code + outputs)
-├── 23i-2508_NLP_Assignment3_Report.pdf  # Final report
-├── NLP_Assignment3.pdf               # Assignment specification
-├── amazon_reviews_dataset.csv        # Processed dataset (36K reviews)
-├── make.py                           # Dataset preparation script
-├── models/
-│   ├── encoder_best.pt               # Best encoder checkpoint
-│   ├── decoder_rag.pt                # RAG decoder checkpoint
-│   └── decoder_no_rag.pt             # No-RAG decoder checkpoint
-└── results/
-    ├── metrics.json                  # Encoder test metrics
-    ├── decoder_metrics.json          # Decoder ablation metrics
-    ├── data_distributions.png        # Dataset distribution plots
-    ├── training_curves.png           # Loss and F1 curves
-    ├── confusion_matrices.png        # Sentiment & length confusion matrices
-    ├── rag_ablation.png              # RAG vs No-RAG comparison
-    ├── attn_correct.png              # Attention heatmap (correct pred)
-    ├── attn_incorrect.png            # Attention heatmap (incorrect pred)
-    ├── retrieval_examples.csv        # Sample retrieval results
-    ├── tuning_log.csv                # Hyperparameter search log
-    ├── train_embeddings.pt           # Training set CLS embeddings
-    ├── val_embeddings.pt             # Validation set CLS embeddings
-    └── test_embeddings.pt            # Test set CLS embeddings
+```mermaid
+flowchart LR
+    A[Review text] --> B[Transformer encoder<br/>sentiment and length]
+    A --> C[TF-IDF search<br/>25,198 reviews]
+    B --> D[Prompt]
+    C --> D
+    D --> E[Transformer decoder<br/>explanation]
+    C --> F[Sources]
+    B --> G[JSON response]
+    E --> G
+    F --> G
 ```
 
-## Key Results
+| Part | File |
+|---|---|
+| Tokenizer, vocabulary and decoder prompt | `review_rag/text.py` |
+| Multi-head attention, encoder, decoder, generation | `review_rag/model.py` |
+| Search | `review_rag/retrieval.py` |
+| Full pipeline | `review_rag/pipeline.py` |
+| REST API | `review_rag/api.py` |
+| Evaluation | `evaluate.py` |
+| Training, with all original outputs | `23i-2508_NLP_Assignment2.ipynb` |
 
-| Metric | Value |
-|--------|-------|
-| Sentiment Accuracy | 72.09% |
-| Sentiment Macro-F1 | 0.4944 |
-| Length Class Accuracy | 78.87% |
-| Length Class Macro-F1 | 0.7416 |
-| RAG Test Perplexity | 3.16 |
-| No-RAG Test Perplexity | 3.10 |
+## Run it
 
-## Requirements
+Python 3.13:
 
-- Python 3.10+
-- PyTorch 2.x
-- scikit-learn, pandas, numpy, matplotlib, seaborn
+```bash
+pip install -r requirements.txt
+uvicorn review_rag.api:app
+```
+
+Or with Docker:
+
+```bash
+docker build -t review-rag .
+docker run -p 8000:8000 review-rag
+```
+
+Then:
+
+```bash
+curl -X POST localhost:8000/analyze -H "Content-Type: application/json" \
+  -d '{"text": "The phone case cracked after one week and the buttons stopped working.", "k": 2}'
+```
+
+The response has `sentiment`, `confidence`, `length`, `explanation` and `sources`. Each source has its id, text,
+category, sentiment and similarity score. Interactive API docs are at `/docs`.
+
+## Results
+
+`python evaluate.py` recomputes these from the saved weights on 5,400 held-out reviews.
+
+### Search: the first version matched mood, not topic
+
+The first version searched with the encoder's `<CLS>` embeddings. The encoder was trained to predict sentiment
+and length, so its nearest neighbours were often reviews about unrelated products. TF-IDF fixed this.
+
+| Search method (top 5) | Same product category | Same sentiment |
+|---|---|---|
+| Random | 33.2% | 68.9% |
+| `<CLS>` embeddings (first version) | 38.6% | 74.7% |
+| **TF-IDF (current)** | **84.5%** | **75.6%** |
+
+### Generation: retrieval did not help
+
+| Decoder | Test perplexity (lower is better) |
+|---|---|
+| No retrieval | **3.10** |
+| RAG with `<CLS>` search | 3.16 |
+| RAG with TF-IDF search | 3.16 |
+
+Better search did not change this. The decoder learned from template explanations built only from the review
+and its rating, so a retrieved review adds nothing it needs. The decoder was also not retrained on TF-IDF results.
+Showing a benefit would need explanations that depend on the retrieved reviews.
+
+### Classification
+
+| Measure | Value |
+|---|---|
+| Sentiment accuracy | 72.1% |
+| Sentiment macro-F1 | 0.495 |
+| Accuracy of always answering "Positive" | 81.9% |
+
+82% of the reviews are positive. The model was trained with class weights to find the negative and neutral ones,
+which lowers its overall accuracy.
+
+## Limits
+
+- Explanations follow a fixed template and can name a word that is not in the review. Use the sources, not the
+  explanation, as evidence.
+- Some template words were missing from the training vocabulary, so explanations can contain `<UNK>`.
+- TF-IDF matches words, not meaning, so it misses synonyms.
+- Trained on English Amazon reviews from three categories: Sports, Cell Phones, and Home and Kitchen.
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+ruff check .
+pytest
+```
+
+The tests cover causal masking, padding, search, the full pipeline and the API, using the real saved weights.
