@@ -19,3 +19,7 @@ Thumbs.db
 
 # Kaggle working directory artifacts
 submission.zip
+
+# Tools
+.pytest_cache/
+.ruff_cache/
