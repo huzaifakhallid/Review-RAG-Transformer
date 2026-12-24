@@ -1,0 +1,6 @@
+.git
+*.ipynb
+*.pdf
+*.csv
+results/*
+!results/train_embeddings.pt
