@@ -1,0 +1,26 @@
+{
+  "classification": {
+    "sentiment_accuracy": 0.7212962962962963,
+    "sentiment_macro_f1": 0.49490471537541786,
+    "always_positive_accuracy": 0.8188888888888889
+  },
+  "retrieval_agreement_at_5": {
+    "random": {
+      "categories": 0.3317407407407407,
+      "sentiments": 0.689
+    },
+    "cls_embedding": {
+      "categories": 0.3864444444444444,
+      "sentiments": 0.7472222222222222
+    },
+    "tfidf": {
+      "categories": 0.8451935543619189,
+      "sentiments": 0.7563252454158177
+    }
+  },
+  "test_perplexity": {
+    "no_rag": 3.100820256028794,
+    "rag_with_cls_embedding": 3.1582167531045187,
+    "rag_with_tfidf": 3.155514896555981
+  }
+}
