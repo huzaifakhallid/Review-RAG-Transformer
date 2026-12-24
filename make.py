@@ -9,7 +9,7 @@ input_files = [
 ]
 
 samples_per_category = 12000   # → 3 × 12000 = 36000 
-output_file = "combined_dataset.csv"
+output_file = "amazon_reviews_dataset.csv"
 
 # ===== PROCESS =====
 data = []
