@@ -1,110 +1,109 @@
 # Review RAG Transformer
 
-A retrieval-augmented generation (RAG) service for product reviews. It classifies a review, finds similar
-ones, and generates a short explanation. The API returns the retrieved reviews as sources, so the search
-can be checked.
+Ask a question about products and get an answer backed by real customer reviews. Every claim must quote the
+review it came from. Code checks the quote, and claims that fail the check are kept apart.
 
-The transformer encoder and decoder are written from scratch in PyTorch, with no pretrained models and no
-`nn.Transformer`. The service runs on a CPU, on your own machine, with no external API calls.
+- **Hybrid search** over 35,998 reviews: TF-IDF for matching words, plus a transformer encoder written and
+  trained from scratch in PyTorch for related meaning.
+- **Checked citations:** a quote must appear word for word in the cited review.
+- **Runs on your own machine:** the default LLM server is Ollama, so no data has to leave it. Any
+  OpenAI-compatible server works.
 
-**Built with** Python, PyTorch, scikit-learn, FastAPI, pytest, Docker and GitHub Actions.
+**Built with** Python, PyTorch, scikit-learn, FastAPI, Docker, pytest and GitHub Actions.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A[Review text] --> B[Transformer encoder<br/>sentiment and length]
-    A --> C[TF-IDF search<br/>25,198 reviews]
-    B --> D[Prompt]
-    C --> D
-    D --> E[Transformer decoder<br/>explanation]
-    C --> F[Sources]
-    B --> G[JSON response]
-    E --> G
-    F --> G
+    Q[Question] --> L[TF-IDF<br/>same words]
+    Q --> T[Transformer encoder<br/>related meaning]
+    L --> H[Combined score]
+    T --> H
+    H --> R[Top reviews]
+    R --> M[LLM<br/>claims with quotes]
+    M --> C{Is the quote in<br/>the cited review?}
+    C -->|yes| A[claims]
+    C -->|no| X[rejected]
 ```
 
-| Part | File |
+| File | What it does |
 |---|---|
-| Tokenizer, vocabulary and decoder prompt | `review_rag/text.py` |
-| Multi-head attention, encoder, decoder, generation | `review_rag/model.py` |
-| Search | `review_rag/retrieval.py` |
-| Full pipeline | `review_rag/pipeline.py` |
-| REST API | `review_rag/api.py` |
-| Evaluation | `evaluate.py` |
-| Training, with all original outputs | `23i-2508_NLP_Assignment2.ipynb` |
+| `review_rag/model.py` | Multi-head attention and the sentence encoder |
+| `review_rag/train.py` | Contrastive training |
+| `review_rag/search.py` | Hybrid search |
+| `review_rag/answer.py` | LLM call and citation check |
+| `review_rag/api.py` | REST API |
+| `evaluate.py` | Search evaluation |
 
 ## Run it
 
-Python 3.13:
+You need Python 3.13 and [Ollama](https://ollama.com).
 
 ```bash
+ollama pull llama3.2:3b
 pip install -r requirements.txt
 uvicorn review_rag.api:app
 ```
 
-Or with Docker:
+```bash
+curl -X POST localhost:8000/ask -H "Content-Type: application/json" \
+  -d '{"query": "Do phone cases protect the screen when dropped?", "category": "Cell Phones and Accessories"}'
+```
+
+| Endpoint | Returns |
+|---|---|
+| `POST /ask` | `claims`, `rejected` and `sources` |
+| `POST /search` | The best matching reviews. Needs no LLM |
+| `GET /health` | Service status |
+
+Interactive docs are at `/docs`. To use another LLM server, set these:
+
+| Variable | Default |
+|---|---|
+| `LLM_BASE_URL` | `http://localhost:11434/v1` |
+| `LLM_MODEL` | `llama3.2:3b` |
+| `LLM_API_KEY` | `ollama` |
+
+With Docker, where the container has to reach Ollama on the host:
 
 ```bash
 docker build -t review-rag .
-docker run -p 8000:8000 review-rag
+docker run -p 8000:8000 --add-host=host.docker.internal:host-gateway \
+  -e LLM_BASE_URL=http://host.docker.internal:11434/v1 review-rag
 ```
-
-Then:
-
-```bash
-curl -X POST localhost:8000/analyze -H "Content-Type: application/json" \
-  -d '{"text": "The phone case cracked after one week and the buttons stopped working.", "k": 2}'
-```
-
-The response has `sentiment`, `confidence`, `length`, `explanation` and `sources`. Each source has its id, text,
-category, sentiment and similarity score. Interactive API docs are at `/docs`.
 
 ## Results
 
-`python evaluate.py` recomputes these from the saved weights on 5,400 held-out reviews.
+The test uses 3,550 reviews that were not used in training. Each is cut in half, and the first half is the query.
+The task is to find its own second half among all 3,550.
 
-### Search: the first version matched mood, not topic
+| Search | Found first | Found in top 10 | MRR |
+|---|---|---|---|
+| TF-IDF only | 21.0% | 44.0% | 0.286 |
+| Transformer only | 13.5% | 40.1% | 0.222 |
+| **Hybrid** | **22.8%** | **50.0%** | **0.321** |
 
-The first version searched with the encoder's `<CLS>` embeddings. The encoder was trained to predict sentiment
-and length, so its nearest neighbours were often reviews about unrelated products. TF-IDF fixed this.
+The transformer is weaker alone, but it finds reviews that word matching misses, so the two work best together.
+Run `python evaluate.py` to repeat this.
 
-| Search method (top 5) | Same product category | Same sentiment |
-|---|---|---|
-| Random | 33.2% | 68.9% |
-| `<CLS>` embeddings (first version) | 38.6% | 74.7% |
-| **TF-IDF (current)** | **84.5%** | **75.6%** |
+**How the encoder is trained:** each training review is cut into two parts, and the encoder learns to place the two
+parts of one review closer together than parts of different reviews. `python -m review_rag.train` takes about six
+minutes on a two-core CPU.
 
-### Generation: retrieval did not help
+## Design decisions
 
-| Decoder | Test perplexity (lower is better) |
-|---|---|
-| No retrieval | **3.10** |
-| RAG with `<CLS>` search | 3.16 |
-| RAG with TF-IDF search | 3.16 |
-
-Better search did not change this. The decoder learned from template explanations built only from the review
-and its rating, so a retrieved review adds nothing it needs. The decoder was also not retrained on TF-IDF results.
-Showing a benefit would need explanations that depend on the retrieved reviews.
-
-### Classification
-
-| Measure | Value |
-|---|---|
-| Sentiment accuracy | 72.1% |
-| Sentiment macro-F1 | 0.495 |
-| Accuracy of always answering "Positive" | 81.9% |
-
-82% of the reviews are positive. The model was trained with class weights to find the negative and neutral ones,
-which lowers its overall accuracy.
+- **TF-IDF stays.** A small encoder trained on 25,000 reviews does not beat it alone, so the encoder adds to it.
+- **Citations are checked by code, not by a second model.** The rule is simple to explain and cannot be talked round.
+- **Rejected claims are returned, not hidden,** so a caller can see how often the LLM strays from its sources.
 
 ## Limits
 
-- Explanations follow a fixed template and can name a word that is not in the review. Use the sources, not the
-  explanation, as evidence.
-- Some template words were missing from the training vocabulary, so explanations can contain `<UNK>`.
-- TF-IDF matches words, not meaning, so it misses synonyms.
-- Trained on English Amazon reviews from three categories: Sports, Cell Phones, and Home and Kitchen.
+- The citation check proves the quote is real. It does not prove that the claim follows from it.
+- Answer quality depends on the LLM and has not been measured. Only search has.
+- The search test measures finding related text, not answering real user questions.
+- The encoder reads only the first 64 words of a review.
+- The reviews are in English and cover three categories: sports, cell phones, and home and kitchen. They do not name
+  the product, so answers are about kinds of product, not specific models.
 
 ## Development
 
@@ -114,4 +113,7 @@ ruff check .
 pytest
 ```
 
-The tests cover causal masking, padding, search, the full pipeline and the API, using the real saved weights.
+One test checks the attention code against PyTorch's own implementation.
+
+The reviews come from the [Amazon product data](https://jmcauley.ucsd.edu/data/amazon/) collected by Julian McAuley,
+UC San Diego. `data/prepare.py` builds the dataset.
