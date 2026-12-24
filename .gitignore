@@ -1,25 +1,11 @@
-# Python
 __pycache__/
 *.pyc
-*.pyo
-.ipynb_checkpoints/
-
-# Environment
 .env
-venv/
 .venv/
-
-# OS
-.DS_Store
-Thumbs.db
-
-# IDE
-.vscode/
-.idea/
-
-# Kaggle working directory artifacts
-submission.zip
-
-# Tools
+venv/
 .pytest_cache/
 .ruff_cache/
+.vscode/
+.idea/
+.DS_Store
+data/*.json

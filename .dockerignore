@@ -1,6 +1,5 @@
 .git
-*.ipynb
-*.pdf
-*.csv
-results/*
-!results/train_embeddings.pt
+.venv
+venv
+tests
+**/__pycache__
